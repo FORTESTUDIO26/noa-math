@@ -51,6 +51,8 @@ export interface Part {
   traps?: TrapHint[];
   /** fields kind */
   fields?: Field[];
+  /** fields: the answer of every row is picked from these buttons (e.g. אלפים/מאות/עשרות/יחידות) – nothing to type */
+  pick?: string[];
   /** fields: hint when a box whose answer is 0 was left empty */
   zeroHint?: string;
   /** HTML shown once the part is solved (or after the 2nd mistake) */

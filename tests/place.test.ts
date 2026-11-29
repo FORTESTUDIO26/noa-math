@@ -79,31 +79,33 @@ describe('word answers are choices', () => {
   });
 });
 
-describe('decomposition with four boxes', () => {
-  it('יש לפרק את המספר 7639 → 7 | 6 | 3 | 9, rows אלפים → יחידות', () => {
+describe('decomposition: pick the place of every digit (no typing)', () => {
+  it('יש לפרק את המספר 7639: rows 7, 6, 3, 9 – each answered with אלפים / מאות / עשרות / יחידות', () => {
     const q = qFields('placeValue', 1, 7639);
     const p = q.parts[0];
     expect(q.prompt).toContain('יש לפרק את המספר');
-    expect(p.fields!.map((f) => f.label)).toEqual(['אלפים', 'מאות', 'עשרות', 'יחידות']);
-    expect(p.fields!.map((f) => f.answer)).toEqual(['7', '6', '3', '9']);
-    expect(checkPart(p, '7|6|3|9').ok).toBe(true);
-    const r = checkPart(p, '7|6|9|3');
+    expect(p.pick).toEqual(['אלפים', 'מאות', 'עשרות', 'יחידות']);
+    expect(p.fields!.map((f) => f.label)).toEqual(['7', '6', '3', '9']);
+    expect(p.fields!.map((f) => f.answer)).toEqual(['אלפים', 'מאות', 'עשרות', 'יחידות']);
+    expect(checkPart(p, 'אלפים|מאות|עשרות|יחידות').ok).toBe(true);
+    const r = checkPart(p, 'אלפים|מאות|יחידות|עשרות');
     expect(r.ok).toBe(false);
     expect(r.bad).toEqual([false, false, true, true]); // exactly the rows to fix
+    expect(checkPart(p, 'אלפים||עשרות|יחידות').bad).toEqual([false, true, false, false]); // not chosen yet
     expect(p.after).toContain('7,000 + 600 + 30 + 9');
     expect(validateQuestion(q)).toEqual([]);
   });
 
-  it('7052: the hundreds box needs an explicit 0, with a hint when left empty', () => {
+  it('7052: the 0 also has a place (hundreds) – with a hint when it is missed', () => {
     const p = qFields('placeValue', 2, 7052).parts[0];
-    expect(p.fields!.map((f) => f.answer)).toEqual(['7', '0', '5', '2']);
-    const r = checkPart(p, '7||5|2');
+    expect(p.fields!.map((f) => f.label)).toEqual(['7', '0', '5', '2']);
+    const r = checkPart(p, 'אלפים||עשרות|יחידות');
     expect(r.ok).toBe(false);
     expect(r.emptyZero).toBe(true);
     expect(r.bad).toEqual([false, true, false, false]);
     expect(p.zeroHint).toContain('0');
     expect(p.zeroHint).toContain('מאות');
-    expect(checkPart(p, '7|0|5|2').ok).toBe(true);
+    expect(checkPart(p, 'אלפים|מאות|עשרות|יחידות').ok).toBe(true);
     expect(p.after).toContain('7,000 + 50 + 2');
   });
 });
@@ -169,7 +171,8 @@ describe('several forms of the same number', () => {
     const qs = buildTopicRound(new Rng(10), 'placeValue', []);
     expect(qs.some((q) => q.parts[0].kind === 'fields')).toBe(true);
     expect(qs.some((q) => q.sig.startsWith('pv-words'))).toBe(true);
-    expect(qs.filter((q) => q.parts[0].kind === 'fields').some((q) => q.parts[0].fields!.some((f) => f.answer === '0'))).toBe(true);
+    expect(qs.filter((q) => q.parts[0].kind === 'fields').some((q) => q.parts[0].fields!.some((f) => f.label === '0'))).toBe(true);
+    expect(qs.filter((q) => q.parts[0].kind === 'fields').every((q) => q.parts[0].pick?.length === 4)).toBe(true);
   });
 });
 

@@ -49,6 +49,13 @@ async function fillBoxes(pg, group, values) {
   }
 }
 const boxValue = (pg, group, i) => pg.locator(`[data-field="${group}-${i}"]`).innerText().then((t) => t.trim());
+const PLACES = ['אלפים', 'מאות', 'עשרות', 'יחידות'];
+/** decomposition: pick the place of every digit with buttons ('' = leave the row unanswered) */
+async function pickPlaces(pg, group, values) {
+  for (let i = 0; i < values.length; i++) if (values[i]) await pg.click(`[data-act=pick-place][data-group="${group}"][data-i="${i}"][data-v="${values[i]}"]`);
+}
+const pickedValue = (pg, group, i) => pg.locator(`[data-act=pick-place][data-group="${group}"][data-i="${i}"].on`).count().then(async (n) => (n ? (await pg.locator(`[data-act=pick-place][data-group="${group}"][data-i="${i}"].on`).getAttribute('data-v')) : ''));
+const wrongPlace = (v) => PLACES[(PLACES.indexOf(v) + 1) % 4];
 /** type a name with the on-screen letter pad */
 async function typeName(pg, name) {
   if ((await pg.locator('[data-act=nm]').count()) === 0) await pg.click('[data-act=nm-toggle]');
@@ -75,7 +82,7 @@ async function answerPractice(mode = 'right') {
         await page.fill(`[data-input="P-${pi}"]`, v);
         await page.click(`form[data-key="P"][data-part="${pi}"] button[type=submit]`);
       } else if (part.kind === 'fields') {
-        await fillBoxes(page, `P|P|${pi}`, part.fields.map((f, i) => (t === 'R' || i > 0 ? f.answer : String((Number(f.answer) + 1) % 10))));
+        await pickPlaces(page, `P|P|${pi}`, part.fields.map((f, i) => (t === 'R' || i > 0 ? f.answer : wrongPlace(f.answer))));
         await page.click(`form.fields-form[data-key="P"][data-part="${pi}"] button[type=submit]`);
       } else {
         const id = t === 'R' ? part.answer : await page.locator(`[data-act=choose][data-key=P][data-part="${pi}"]:not([disabled])`).evaluateAll((els, ans) => els.map((e) => e.dataset.choice).find((c) => c !== ans), part.answer);
@@ -310,7 +317,7 @@ try {
         const right = part.kind === 'text' ? part.accept[0] : part.answer;
         await page.fill(`[data-exam-input="${pi}"]`, makeWrong ? (part.kind === 'text' ? 'לא' : String(Number(part.answer) + 1)) : right);
       } else if (part.kind === 'fields') {
-        await fillBoxes(page, `E|${i}|${pi}`, part.fields.map((f, k) => (makeWrong && k === 0 ? String((Number(f.answer) + 1) % 10) : f.answer)));
+        await pickPlaces(page, `E|${i}|${pi}`, part.fields.map((f, k) => (makeWrong && k === 0 ? wrongPlace(f.answer) : f.answer)));
       } else {
         const id = makeWrong ? part.choices.find((c) => c.id !== part.answer).id : part.answer;
         await page.click(`[data-act=exam-choose][data-part="${pi}"][data-choice="${id}"]`);
@@ -327,14 +334,12 @@ try {
   check('exam question 1 is the 4-box decomposition', q0.parts[0].kind === 'fields');
   {
     const f = q0.parts[0].fields;
-    check('previous answers kept in all four boxes', (await Promise.all(f.map((_, i) => boxValue(page, 'E|0|0', i)))).join('|') === f.map((x) => x.answer).join('|'));
-    await page.click('[data-field="E|0|0-2"]');
-    await page.click('[data-act=kp-del][data-group="E|0|0"]');
+    check('decomposition rows are answered with place buttons (אלפים / מאות / עשרות / יחידות)', (await page.locator('[data-act=pick-place][data-group="E|0|0"]').count()) === 16 && (await noKeyboardInputs(page)) === 0);
+    check('previous choices kept in all four rows', (await Promise.all(f.map((_, i) => pickedValue(page, 'E|0|0', i)))).join('|') === f.map((x) => x.answer).join('|'));
+    await pickPlaces(page, 'E|0|0', ['', '', wrongPlace(f[2].answer), '']);
     await page.reload();
-    check('exam boxes saved after refresh (one emptied)', (await boxValue(page, 'E|0|0', 2)) === '' && (await boxValue(page, 'E|0|0', 0)) === f[0].answer);
-    check('question chip shows "not answered" while a box is empty', !(await page.locator('.qchip[data-i="0"]').getAttribute('class')).includes('answered'));
-    await page.click('[data-field="E|0|0-2"]');
-    await page.click(`[data-act=kp][data-group="E|0|0"][data-d="${f[2].answer}"]`);
+    check('exam choices saved after refresh (one changed)', (await pickedValue(page, 'E|0|0', 2)) === wrongPlace(f[2].answer) && (await pickedValue(page, 'E|0|0', 0)) === f[0].answer);
+    await pickPlaces(page, 'E|0|0', ['', '', f[2].answer, '']);
     check('chip is "answered" again', (await page.locator('.qchip[data-i="0"]').getAttribute('class')).includes('answered'));
   }
   await page.click('.submit-row [data-act=exam-submit], .exam-buttons [data-act=exam-submit]');
@@ -400,28 +405,25 @@ try {
     await page.click('.ex [data-act=lesson-step]');
     const fr = '[data-runner="L:placeValue:0"]';
     const G = 'P|L:placeValue:0|0';
-    const rows = await page.evaluate((fr) => [...document.querySelectorAll(`${fr} .frow`)].map((r) => {
-      const i = r.querySelector('.fbox').getBoundingClientRect(), l = r.querySelector('.flabel').getBoundingClientRect();
-      return { label: r.querySelector('.flabel').textContent, inputRight: i.x > l.x };
-    }), fr);
-    check('4 rows אלפים/מאות/עשרות/יחידות', rows.map((r) => r.label).join(',') === 'אלפים,מאות,עשרות,יחידות');
-    check('box comes before the word in Hebrew reading order (box on the right)', rows.every((r) => r.inputRight));
-    check('boxes are filled with the on-screen digit pad – no phone keyboard', (await page.locator(`${fr} .keypad .kp`).count()) === 12 && (await noKeyboardInputs(page)) === 0);
-    await fillBoxes(page, G, ['7', '', '6', '2']); // hundreds empty, tens wrong (5)
+    const rows = await page.evaluate((fr) => [...document.querySelectorAll(`${fr} .prow`)].map((r) => ({
+      digit: r.querySelector('.pdigit').textContent,
+      chips: [...r.querySelectorAll('.pchip')].map((c) => c.textContent.trim()).join(','),
+    })), fr);
+    check('one row per digit of 7,052, in the order it is written', rows.map((r) => r.digit).join('') === '7052', rows.map((r) => r.digit).join(''));
+    check('every row offers exactly: אלפים, מאות, עשרות, יחידות', rows.every((r) => r.chips === 'אלפים,מאות,עשרות,יחידות'), rows[0]?.chips);
+    check('no typing and no digit pad in the decomposition', (await noKeyboardInputs(page)) === 0 && (await page.locator(`${fr} .keypad`).count()) === 0);
+    await pickPlaces(page, G, ['אלפים', '', 'יחידות', 'יחידות']); // the 0 not chosen, the 5 wrong
     await page.click(`${fr} form.fields-form button[type=submit]`);
-    const st = await page.evaluate((fr) => [...document.querySelectorAll(`${fr} .frow`)].map((r) => r.className + '|' + (r.querySelector('.fmark')?.textContent ?? '')), fr);
-    check('empty hundreds row: "השורה ריקה"; wrong tens row: "לתיקון"; others unmarked', st[1].includes('frow-empty') && st[1].includes('השורה ריקה') && st[2].includes('frow-bad') && st[2].includes('לתיקון') && !st[0].includes('frow-') && !st[3].includes('frow-'), st.join(' / '));
-    check('what was filled is kept', (await boxValue(page, G, 0)) === '7' && (await boxValue(page, G, 3)) === '2');
+    const st = await page.evaluate((fr) => [...document.querySelectorAll(`${fr} .prow`)].map((r) => r.className + '|' + (r.querySelector('.fmark')?.textContent ?? '')), fr);
+    check('row of 0 not chosen: "עוד לא נבחר"; row of 5 wrong: "לתיקון"; others unmarked', st[1].includes('frow-empty') && st[1].includes('עוד לא נבחר') && st[2].includes('frow-bad') && st[2].includes('לתיקון') && !st[0].includes('frow-') && !st[3].includes('frow-'), st.join(' / '));
+    check('what was chosen is kept', (await pickedValue(page, G, 0)) === 'אלפים' && (await pickedValue(page, G, 3)) === 'יחידות');
     const zh = await text(`${fr} .hint`);
-    check('zero hint explains why 0 must be written', zh.includes('צריך לכתוב 0') && zh.includes('מאות'), zh);
-    check('picture of the boxes not shown before solving', (await page.locator(`${fr} .hint-figure`).count()) === 0);
+    check('zero hint: the 0 also has a place (hundreds)', zh.includes('גם ל־0 יש מקום') && zh.includes('מאות'), zh);
+    check('picture of the answer not shown before solving', (await page.locator(`${fr} .hint-figure`).count()) === 0);
     await shot('16-fields-zero-hint');
-    await page.click(`[data-field="${G}-1"]`);
-    await page.click(`[data-act=kp][data-group="${G}"][data-d="0"]`);
-    await page.click(`[data-field="${G}-2"]`);
-    await page.click(`[data-act=kp][data-group="${G}"][data-d="5"]`);
+    await pickPlaces(page, G, ['', 'מאות', 'עשרות', '']);
     await page.click(`${fr} form.fields-form button[type=submit]`);
-    check('all four boxes accepted with an explicit 0', (await page.locator(`${fr} .good`).count()) === 1);
+    check('all four rows accepted, including the place of the 0', (await page.locator(`${fr} .good`).count()) === 1);
     const after = await text(`${fr} .after`);
     check('after solving: 7,000 + 50 + 2', after.includes('7,000 + 50 + 2'), after);
     const afterLtr = await page.evaluate((fr) => {
@@ -490,7 +492,7 @@ try {
     const q2 = (await state()).practice.questions[1];
     const p0 = q2.parts[0];
     if (p0.kind === 'choice') await page.click(`[data-act=choose][data-key=P][data-choice="${p0.answer}"]`);
-    else await fillBoxes(page, 'P|P|0', p0.fields.map((f) => f.answer)), await page.click('form.fields-form[data-key="P"] button[type=submit]');
+    else await pickPlaces(page, 'P|P|0', p0.fields.map((f) => f.answer)), await page.click('form.fields-form[data-key="P"] button[type=submit]');
     await shot('20-same-question-club');
     const before = await page.locator('.q-card').innerText();
     await page.click('[data-act=home]');
@@ -513,13 +515,13 @@ try {
     await page.click('[data-act=start-exam]');
     const ex = (await state()).exam;
     const f = ex.questions[0].parts[0].fields;
-    await fillBoxes(page, 'E|0|0', f.map((x) => x.answer));
+    await pickPlaces(page, 'E|0|0', f.map((x) => x.answer));
     await page.click('[data-act=home]');
     await page.click('[data-act=settings]');
     await page.click('[data-act=pick-theme][data-theme-id=club]');
     await page.click('form[data-form=welcome] button[type=submit]');
     await page.click('[data-act=continue-exam]');
-    check('exam answer kept after switching back to מועדון החיות', (await boxValue(page, 'E|0|0', 0)) === f[0].answer && (await page.evaluate(() => document.documentElement.dataset.theme)) === 'club');
+    check('exam answer kept after switching back to מועדון החיות', (await pickedValue(page, 'E|0|0', 0)) === f[0].answer && (await page.evaluate(() => document.documentElement.dataset.theme)) === 'club');
     await page.click('[data-act=home]');
   }
 
@@ -558,7 +560,7 @@ try {
         for (let pi = 0; pi < q.parts.length; pi++) {
           const part = q.parts[pi];
           if (part.kind === 'choice') await p2.click(`[data-act=choose][data-key=P][data-part="${pi}"][data-choice="${part.answer}"]`);
-          else if (part.kind === 'fields') { await fillBoxes(p2, `P|P|${pi}`, part.fields.map((f) => f.answer)); await p2.click(`form.fields-form[data-part="${pi}"] button[type=submit]`); }
+          else if (part.kind === 'fields') { await pickPlaces(p2, `P|P|${pi}`, part.fields.map((f) => f.answer)); await p2.click(`form.fields-form[data-part="${pi}"] button[type=submit]`); }
           else { await p2.fill(`[data-input="P-${pi}"]`, part.answer); await p2.click(`form[data-key="P"][data-part="${pi}"] button`); }
         }
         await fits(`${t} q${i + 1} solved`);

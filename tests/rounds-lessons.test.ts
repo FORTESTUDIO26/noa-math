@@ -135,7 +135,8 @@ describe('"איך עושים את זה?" cards', () => {
     expect(s.example.figure).toContain('data-act="bay"');
     expect(s.example.answer).toContain('7,000 + 600 + 30 + 9');
     expect(s.tryIt.parts[0].kind).toBe('fields');
-    expect(s.tryIt.parts[0].answer).toBe('7|0|5|2');
+    expect(s.tryIt.parts[0].fields!.map((f) => f.label).join('')).toBe('7052');
+    expect(s.tryIt.parts[0].answer).toBe('אלפים|מאות|עשרות|יחידות');
   });
 });
 
@@ -149,7 +150,10 @@ describe('no typing at all', () => {
     for (const t of TOPICS) for (let r = 0; r < 6; r++) all.push(...buildTopicRound(rng, t.id, []));
     for (let r = 0; r < 20; r++) all.push(...buildMixed(rng, {}, []), ...buildExam(rng, []));
     for (const t of TOPICS) for (const s of getLesson(t.id).skills) all.push(s.tryIt);
-    for (const q of all) for (const p of q.parts) expect(['choice', 'fields'], q.sig).toContain(p.kind);
+    for (const q of all) for (const p of q.parts) {
+      expect(['choice', 'fields'], q.sig).toContain(p.kind);
+      if (p.kind === 'fields') expect(p.pick, q.sig).toEqual(['אלפים', 'מאות', 'עשרות', 'יחידות']); // places are chosen, not typed
+    }
   });
 
   it('number buttons: 4 different whole numbers ≥ 0, ascending, exactly one right', () => {
@@ -174,5 +178,24 @@ describe('no typing at all', () => {
   it('the same question always gets the same buttons (safe after a refresh)', () => {
     const raw = GENERATORS.multDiv(new Rng(3), 2);
     expect(JSON.stringify(numbersToChoices(raw))).toBe(JSON.stringify(numbersToChoices(raw)));
+  });
+});
+
+import { noTyping } from '../src/choices';
+describe('questions saved by older versions', () => {
+  it('typed words, typed digit boxes and typed numbers all become buttons', () => {
+    const oldText = { topic: 'digitValue', level: 1, sig: 'old-1', prompt: 'x', explanation: 'x', parts: [{ kind: 'text', answer: 'עשרות', accept: ['עשרות'], hint: 'h', fieldHint: 'f' }] } as any;
+    const a = noTyping(oldText).q.parts[0];
+    expect(a.kind).toBe('choice');
+    expect(a.choices!.map((c) => c.text)).toEqual(['אלפים', 'מאות', 'עשרות', 'יחידות']);
+    expect(a.choices!.find((c) => c.id === a.answer)!.text).toBe('עשרות');
+    const oldFields = { topic: 'placeValue', level: 1, sig: 'old-2', prompt: 'x', explanation: 'x', parts: [{ kind: 'fields', answer: '7|6|3|9', hint: 'h', fields: [{ label: 'אלפים', answer: '7' }, { label: 'מאות', answer: '6' }, { label: 'עשרות', answer: '3' }, { label: 'יחידות', answer: '9' }] }] } as any;
+    const b = noTyping(oldFields).q.parts[0];
+    expect(b.pick).toEqual(['אלפים', 'מאות', 'עשרות', 'יחידות']);
+    expect(b.fields!.map((f) => f.label)).toEqual(['7', '6', '3', '9']);
+    const oldValue = { topic: 'digitValue', level: 1, sig: 'old-3', prompt: 'x', explanation: 'x', parts: [{ kind: 'text', answer: '30', accept: ['30', 'שלושים'], hint: 'h', fieldHint: 'f' }] } as any;
+    const c = noTyping(oldValue).q.parts[0];
+    expect(c.kind).toBe('choice');
+    expect(c.choices!.find((x) => x.id === c.answer)!.text).toBe('30');
   });
 });

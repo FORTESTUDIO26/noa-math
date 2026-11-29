@@ -9,7 +9,7 @@ import { checkPart, splitFields, isFilled } from './answers';
 import { friend, packs } from './club';
 import { topicIcon, modeIcon, homeScene, puzzleIcon, clubScene, spaceScene } from './art';
 import { THEMES, themeText, type ThemeId } from './theme';
-import { numbersToChoices } from './choices';
+import { noTyping } from './choices';
 
 /* ================================================================== state */
 
@@ -51,16 +51,28 @@ function load(): AppState {
     const st = { ...fresh(), ...s };
     // children who already practised keep their progress and get "מועדון החיות" by default
     if (!st.profile) st.profile = { name: '', theme: 'club' };
-    // rounds saved by an older version could still ask to type a number – turn them into buttons
-    if (st.practice) st.practice.questions = st.practice.questions.map(numbersToChoices);
+    // rounds saved by an older version could still ask to type (numbers, words, digits) – turn them into buttons
+    if (st.practice) {
+      const P = st.practice;
+      P.questions = P.questions.map((q, qi) => {
+        const { q: nq, reset } = noTyping(q);
+        reset.forEach((r, pi) => { if (r && P.prog[qi]?.[pi] && P.prog[qi][pi].status === 'open') P.prog[qi][pi] = { attempts: 0, status: 'open', wrong: [] }; });
+        return nq;
+      });
+    }
     if (st.exam) {
-      const old = st.exam.questions;
-      st.exam.questions = old.map(numbersToChoices);
-      st.exam.answers = st.exam.answers.map((ans, qi) => ans.map((v, pi) => {
-        const was = old[qi].parts[pi], now = st.exam!.questions[qi].parts[pi];
-        if (was.kind !== 'number' || now.kind !== 'choice') return v;
-        const hit = now.choices!.find((c) => c.text.replace(/,/g, '') === v.replace(/[,\s]/g, ''));
-        return hit ? hit.id : '';
+      const E = st.exam;
+      const old = E.questions;
+      const conv = old.map(noTyping);
+      E.questions = conv.map((c) => c.q);
+      E.answers = E.answers.map((ans, qi) => ans.map((v, pi) => {
+        if (!conv[qi].reset[pi]) return v;
+        const was = old[qi].parts[pi], now = E.questions[qi].parts[pi];
+        if (now.kind === 'choice') {
+          const hit = now.choices!.find((c) => c.text.replace(/,/g, '') === v.replace(/[,\s]/g, '') || c.text === v.trim());
+          return hit ? hit.id : '';
+        }
+        return was.kind === now.kind ? v : '';
       }));
     }
     return st;
@@ -136,7 +148,7 @@ function answer(key: string, partIdx: number, value: string) {
   const group = `P|${key}|${partIdx}`;
   if (res.empty) {
     if (part.kind === 'fields') activeBox.set(group, 0); else focusSel = `[data-input="${key}-${partIdx}"]`;
-    pp.hintText = part.kind === 'fields' ? 'ממלאים ספרה בכל אחת מארבע השורות ואז לוחצים על ״בדיקה״.' : pp.hintText;
+    pp.hintText = part.kind === 'fields' && part.pick ? 'בוחרים מקום לכל אחת מהספרות ואז לוחצים על ״בדיקה״.' : part.kind === 'fields' ? 'ממלאים ספרה בכל אחת מארבע השורות ואז לוחצים על ״בדיקה״.' : pp.hintText;
     save(); render(); return;
   }
   if (res.ok) {
@@ -236,6 +248,7 @@ function activeIndex(group: string, values: string[], n: number): number {
  * An empty box and a wrong digit are two different states with their own message.
  */
 function fieldRows(part: Part, values: string[], group: string | null, st: { bad?: boolean[]; locked?: boolean; reveal?: boolean } = {}): string {
+  if (part.pick) return pickRows(part, values, group, st);
   const n = part.fields!.length;
   const act = group ? activeIndex(group, values, n) : -1;
   const rows = part.fields!.map((f, i) => {
@@ -252,6 +265,30 @@ function fieldRows(part: Part, values: string[], group: string | null, st: { bad
     return `<div class="frow${cls}">${box}<span class="flabel">${f.label}</span>${mark}</div>`;
   }).join('');
   return `<div class="frows">${rows}</div>${group ? digitPad(group, part.fields![act]?.label ?? '') : ''}`;
+}
+
+/**
+ * "באיזה מקום נמצאת כל ספרה?" – one row per digit, the place is chosen with buttons.
+ * Not chosen yet and a wrong choice are two different states with their own message.
+ */
+function pickRows(part: Part, values: string[], group: string | null, st: { bad?: boolean[]; locked?: boolean; reveal?: boolean }): string {
+  const rows = part.fields!.map((f, i) => {
+    const bad = st.bad?.[i];
+    const chosen = values[i] ?? '';
+    let mark = '';
+    if (st.locked) mark = bad ? `<span class="fmark fmark-bad">✗ התשובה: ${esc(f.answer)}</span>` : '<span class="fmark fmark-ok">✓ נכון</span>';
+    else if (bad) mark = chosen === '' ? '<span class="fmark fmark-empty">○ עוד לא נבחר</span>' : '<span class="fmark fmark-bad">✗ לתיקון</span>';
+    const cls = bad ? (chosen === '' && !st.locked ? ' frow-empty' : ' frow-bad') : st.locked ? ' frow-ok' : '';
+    const chips = part.pick!.map((opt) => {
+      const on = chosen === opt;
+      const right = st.locked && opt === f.answer;
+      return group
+        ? `<button type="button" class="pchip${on ? ' on' : ''}" data-act="pick-place" data-group="${group}" data-i="${i}" data-v="${opt}" aria-pressed="${on}">${on ? '● ' : ''}${opt}</button>`
+        : `<span class="pchip pchip-done${on ? ' on' : ''}${right ? ' right' : ''}">${on ? '● ' : ''}${opt}</span>`;
+    }).join('');
+    return `<div class="frow prow${cls}" data-row="${i}"><span class="pdigit" aria-label="הספרה ${f.label}">${esc(f.label)}</span><div class="pchips" role="group" aria-label="המקום של הספרה ${f.label}">${chips}</div>${mark}</div>`;
+  }).join('');
+  return `<div class="frows prows">${rows}</div>`;
 }
 
 /** on-screen digits (instead of the phone keyboard) */
@@ -577,7 +614,9 @@ function answerHtml(q: Question, pi: number, val: string): string {
   if (part.kind === 'text') return `<b>${esc(val)}</b>`;
   if (part.kind === 'fields') {
     const vs = splitFields(val, part.fields!.length);
-    return part.fields!.map((f, i) => `<span class="nowrap"><b>${esc(vs[i] || '–')}</b> ${f.label}</span>`).join(', ');
+    return part.pick
+      ? part.fields!.map((f, i) => `<span class="nowrap"><b>${esc(f.label)}</b> – ${esc(vs[i] || 'לא נבחר')}</span>`).join(', ')
+      : part.fields!.map((f, i) => `<span class="nowrap"><b>${esc(vs[i] || '–')}</b> ${f.label}</span>`).join(', ');
   }
   const c = part.choices!.find((x) => x.id === val);
   return c ? `<span class="ans-choice">${c.html}</span>` : '';
@@ -649,6 +688,11 @@ function onClick(ev: Event) {
     case 'choose': answer(el.dataset.key!, Number(el.dataset.part), el.dataset.choice!); break;
     case 'bay': openBay(el); break;
     case 'fbox': activeBox.set(el.dataset.group!, Number(el.dataset.i)); render(); break;
+    case 'pick-place': {
+      const g = groupValues(el.dataset.group!);
+      if (g) { const v = g.vals.slice(); v[Number(el.dataset.i)] = el.dataset.v!; g.store(v); save(); render(); }
+      break;
+    }
     case 'kp': case 'kp-del': case 'kp-next': padPress(el.dataset.group!, act, el.dataset.d ?? ''); break;
     case 'nm': case 'nm-del': case 'nm-space': case 'nm-toggle': namePress(act, el.dataset.l ?? ''); break;
     case 'settings':

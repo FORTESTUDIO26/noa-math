@@ -37,26 +37,30 @@ const valuesSum = (n: number) => PLACES.map((p) => digitsOf(n)[p] * 10 ** p).fil
 
 /* ------------------------------------------------------------- the question types */
 
-/** "מפרקים את המספר 7639" – four boxes: [ ] אלפים / [ ] מאות / [ ] עשרות / [ ] יחידות */
+/**
+ * "יש לפרק את המספר 7639" – one row per digit (as it is written, left to right),
+ * and for every digit Noa picks its place: אלפים / מאות / עשרות / יחידות. Nothing to type.
+ */
 export function qFields(topic: TopicId, level: Level, n: number): Question {
   const ds = digitsOf(n);
   const zeroP = PLACES.find((p) => ds[p] === 0);
-  const fields = PLACES.map((p) => ({ label: placeName(p), answer: String(ds[p]) }));
+  const pick = PLACES.map((p) => placeName(p));
+  const fields = PLACES.map((p) => ({ label: String(ds[p]), answer: placeName(p) }));
   const part: Part = {
-    kind: 'fields', fields, answer: fields.map((f) => f.answer).join('|'),
-    hint: 'בודקים את השורות המסומנות. קוראים את המספר משמאל: הספרה הראשונה היא האלפים, והאחרונה (הימנית) היא היחידות.',
+    kind: 'fields', fields, pick, answer: fields.map((f) => f.answer).join('|'),
+    hint: 'בודקים את השורות המסומנות. מתחילים מימין: הספרה הימנית היא היחידות, אחריה עשרות, מאות ואלפים.',
     zeroHint: zeroP !== undefined
-      ? `ב־${fmt(n)} אין ${placeName(zeroP)}, אבל צריך לכתוב 0 בשורת ה${placeName(zeroP)}. ה־0 שומר על המקום, כדי שכל ספרה תישאר במקום שלה.`
+      ? `גם ל־0 יש מקום: במספר ${fmt(n)} ה־0 נמצא במקום ה${placeName(zeroP)}. אין ${placeName(zeroP)}, וה־0 שומר על המקום כדי שכל ספרה תישאר במקומה.`
       : undefined,
-    fieldHint: 'בוחרים ספרה אחת לכל שורה בכפתורי הספרות',
+    fieldHint: 'לכל ספרה בוחרים את המקום שלה',
     after: `הפירוק לפי ערכים: ${m(`${fmt(n)} = ${valuesSum(n)}`)}`,
   };
   return {
     topic, level, sig: `pv-fields-${n}`,
-    prompt: `יש לפרק את המספר <b>${fmt(n)}</b>.`,
+    prompt: `יש לפרק את המספר <b>${fmt(n)}</b>: באיזה מקום נמצאת כל ספרה?`,
     parts: [part],
     hintFigure: cargoBays(n, { minPlaces: 4 }),
-    explanation: `${PLACES.map((p) => `${countWord(ds[p], p)}`).join(', ')}. ${zeroP !== undefined ? `בשורת ה${placeName(zeroP)} כותבים 0. ` : ''}לפי ערכים: ${m(`${fmt(n)} = ${valuesSum(n)}`)}.`,
+    explanation: `${PLACES.map((p) => `${ds[p]} – ${placeName(p)}`).join(', ')}. ${zeroP !== undefined ? `ה־0 נמצא במקום ה${placeName(zeroP)}: אין ${placeName(zeroP)}. ` : ''}לפי ערכים: ${m(`${fmt(n)} = ${valuesSum(n)}`)}.`,
   };
 }
 
@@ -244,7 +248,7 @@ export function qRepeated(rng: Rng, topic: TopicId, level: Level): Question {
 
 export function placeQuestion(rng: Rng, topic: TopicId, level: Level, type: PlaceType, o: PlaceOpts = {}): Question {
   const zero = type === 'fields' ? level >= 2 : level >= 2 && rng.bool();
-  const n = o.n ?? familyNumber(rng, { zero, distinct: type === 'digitAtPlace' });
+  const n = o.n ?? familyNumber(rng, { zero, distinct: type === 'digitAtPlace' || type === 'fields' });
   const ds = digitsOf(n);
   const nonzeroP = [0, 1, 2, 3].filter((p) => ds[p] !== 0 && ds.filter((x) => x === ds[p]).length === 1);
   const dp = o.digitPlace ?? rng.pick(nonzeroP.length ? nonzeroP : [3]);

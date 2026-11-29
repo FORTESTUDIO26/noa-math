@@ -28,9 +28,12 @@ export function validateQuestion(q: Question): string[] {
     } else if (p.kind === 'fields') {
       const fs = p.fields ?? [];
       if (fs.length < 2) errs.push('fields part needs 2+ boxes');
-      if (fs.some((f) => !/^\d+$/.test(f.answer) || !f.label)) errs.push('bad field');
+      if (p.pick) {
+        if (fs.some((f) => !p.pick!.includes(f.answer) || !/^\d$/.test(f.label))) errs.push('bad pick row');
+        if (new Set(fs.map((f) => f.label)).size !== fs.length) errs.push('the same digit twice – rows would be ambiguous');
+      } else if (fs.some((f) => !/^\d+$/.test(f.answer) || !f.label)) errs.push('bad field');
       if (!checkPart(p, fs.map((f) => f.answer).join('|')).ok) errs.push('fields answer not accepted');
-      if (fs.some((f) => f.answer === '0') && !p.zeroHint) errs.push('zero field without zeroHint');
+      if (fs.some((f) => f.answer === '0' || (p.pick && f.label === '0')) && !p.zeroHint) errs.push('zero field without zeroHint');
     } else {
       const cs = p.choices ?? [];
       if (cs.length < 2) errs.push('fewer than 2 choices');

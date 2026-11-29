@@ -109,6 +109,15 @@ export function checkPart(part: Part, given: string | undefined): CheckResult {
   const vals = splitFields(g, fs.length);
   if (vals.every((v) => v.trim() === '')) return { ok: false, empty: true, bad: fs.map(() => true) };
   let emptyZero = false;
+  if (part.pick) {
+    // rows answered with buttons (the place of each digit): compare the chosen word
+    const bad = fs.map((f, i) => {
+      const wrong = vals[i].trim() !== f.answer;
+      if (wrong && f.label === '0') emptyZero = true; // the 0 also has a place
+      return wrong;
+    });
+    return { ok: bad.every((b) => !b), bad, emptyZero };
+  }
   const bad = fs.map((f, i) => {
     const v = vals[i].trim();
     if (v === '') { if (f.answer === '0') emptyZero = true; return true; }

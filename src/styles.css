@@ -614,3 +614,17 @@ h1, h2, .app-title, .lesson-title, .skill-title, .big-score, .group-title, .top-
 .letters { display: grid; grid-template-columns: repeat(7, 1fr); gap: 5px; }
 .lt { min-height: 44px; border-radius: 10px; border: 2px solid var(--line); background: var(--paper); font: 600 1.15rem var(--font); color: var(--ink); cursor: pointer; padding: 0; }
 .lt-wide { grid-column: span 3; font-size: .95rem; background: var(--sand); }
+
+/* decomposition by choosing the place of every digit */
+.prows { gap: 8px; }
+.prow { flex-direction: column; align-items: stretch; gap: 6px; padding: 8px 10px; border: 2px solid var(--line); background: var(--paper); }
+.prow.frow-bad { border: 2px dashed var(--err); background: var(--err-soft); }
+.prow.frow-empty { border: 2px dotted var(--ink-2); background: var(--butter); }
+.prow.frow-ok { border-color: var(--pista-dark); }
+.pdigit { align-self: flex-start; min-width: 44px; height: 44px; display: inline-flex; align-items: center; justify-content: center; font: 800 1.6rem var(--font); border: 3px solid var(--ink); border-radius: 12px; background: #fff; }
+.pchips { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.pchip { min-height: 46px; padding: 4px 2px; border-radius: 12px; border: 2px solid var(--line); background: #fff; font: 700 .98rem var(--font); color: var(--ink); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
+.pchip.on { border: 3px solid var(--ink); background: var(--sky-soft); }
+.pchip-done { cursor: default; }
+.pchip-done.right { border: 3px solid var(--pista-dark); background: var(--pista-soft); }
+.prow .fmark { align-self: flex-start; }

@@ -61,3 +61,32 @@ export function numbersToChoices(q: Question): Question {
   const rng = new Rng(hashSeed(q.sig));
   return { ...q, parts: q.parts.map((p) => partToChoice(p, rng)) };
 }
+
+const PLACE_NAMES = ['אלפים', 'מאות', 'עשרות', 'יחידות'];
+
+/**
+ * Questions saved on the phone by older versions may still ask to type:
+ * typed words (text), typed digits in the 4-row decomposition, typed numbers.
+ * Turn all of them into buttons.
+ */
+export function noTyping(q: Question): { q: Question; reset: boolean[] } {
+  const reset = q.parts.map(() => false);
+  const parts = q.parts.map((p, i): Part => {
+    if (p.kind === 'text') {
+      reset[i] = true;
+      const placeIdx = PLACE_NAMES.indexOf(p.answer);
+      if (placeIdx >= 0) {
+        return { ...p, kind: 'choice', fixedOrder: true, fieldHint: undefined, accept: undefined, answer: 'abcd'[placeIdx], choices: PLACE_NAMES.map((t, k) => ({ id: 'abcd'[k], html: t, text: t })) };
+      }
+      const n = Number(p.answer.replace(/[^0-9]/g, ''));
+      return { ...p, kind: 'number', answer: String(n), accept: undefined };
+    }
+    if (p.kind === 'fields' && !p.pick && p.fields?.every((f) => PLACE_NAMES.includes(f.label))) {
+      reset[i] = true;
+      const fields = p.fields.map((f) => ({ label: f.answer, answer: f.label }));
+      return { ...p, fields, pick: PLACE_NAMES, answer: fields.map((f) => f.answer).join('|'), fieldHint: 'לכל ספרה בוחרים את המקום שלה' };
+    }
+    return p;
+  });
+  return { q: numbersToChoices({ ...q, parts }), reset: reset.map((r, i) => r || q.parts[i].kind === 'number') };
+}
