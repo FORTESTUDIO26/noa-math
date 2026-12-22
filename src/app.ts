@@ -2,7 +2,7 @@ import { CONFIG } from './config';
 import type { Part, Question, TopicId } from './types';
 import { Rng } from './rng';
 import { TOPICS, topicById } from './topics';
-import { buildTopicRound, buildMixed, buildExam, isCorrectAnswer, type Stats } from './rounds';
+import { buildTopicRound, buildMixed, buildSampleExam, SAMPLE_EXAMS, isCorrectAnswer, type Stats } from './rounds';
 import { getLesson } from './lessons';
 import { esc, renderBlank } from './format';
 import { checkPart, splitFields, isFilled } from './answers';
@@ -23,10 +23,11 @@ type Screen =
   | { name: 'exam' }
   | { name: 'examResults' }
   | { name: 'review' }
+  | { name: 'exams' }
   | { name: 'welcome'; edit?: boolean; back?: Screen };
 
 interface Practice { mode: 'topic' | 'mixed'; topic?: TopicId; questions: Question[]; prog: PartProg[][]; index: number; counted: boolean[]; finished: boolean }
-interface Exam { questions: Question[]; answers: string[][]; index: number; submitted: boolean; correct?: boolean[]; confirm?: boolean }
+interface Exam { id?: number; questions: Question[]; answers: string[][]; index: number; submitted: boolean; correct?: boolean[]; confirm?: boolean }
 
 export interface AppState {
   v: 1;
@@ -38,6 +39,8 @@ export interface AppState {
   lessonTry: Record<string, PartProg[]>;
   /** saved on this device only: first name (optional) and the chosen look */
   profile?: { name: string; theme: ThemeId };
+  /** last result of every sample exam (id → score) */
+  examScores?: Record<number, { ok: number; total: number; date: string }>;
 }
 
 const fresh = (): AppState => ({ v: 1, screen: { name: 'welcome' }, stats: {}, recent: [], practice: null, exam: null, lessonTry: {} });
@@ -114,11 +117,34 @@ function startMixed() {
   state.practice = { mode: 'mixed', questions, prog: questions.map(newProg), index: 0, counted: questions.map(() => false), finished: false };
   go({ name: 'practice' });
 }
-function startExam() {
-  const questions = buildExam(rng, state.recent);
-  remember(questions);
-  state.exam = { questions, answers: questions.map((q) => q.parts.map(() => '')), index: 0, submitted: false };
+function startExam(id: number) {
+  const questions = buildSampleExam(id);
+  state.exam = { id, questions, answers: questions.map((q) => q.parts.map(() => '')), index: 0, submitted: false };
   go({ name: 'exam' });
+}
+const examName = (id?: number) => SAMPLE_EXAMS.find((x) => x.id === (id ?? 1))?.name ?? 'מבחן לדוגמה';
+
+/** the six sample exams, with what was done in each */
+function examsView(): string {
+  const cur = state.exam && !state.exam.submitted ? state.exam : null;
+  const curId = cur ? cur.id ?? 1 : 0;
+  const cards = SAMPLE_EXAMS.map((x) => {
+    const sc = state.examScores?.[x.id];
+    const inProgress = curId === x.id;
+    const answered = inProgress ? cur!.questions.filter((q, i) => q.parts.every((p, pi) => isFilled(p, cur!.answers[i][pi]))).length : 0;
+    const status = inProgress
+      ? `<span class="ex-status ex-going">בתהליך · ענית על ${answered} מתוך ${cur!.questions.length}</span>`
+      : sc ? `<span class="ex-status ex-done">✓ ציון אחרון: ${sc.ok} מתוך ${sc.total}</span>` : '<span class="ex-status">עוד לא נעשה</span>';
+    return `<button class="card exam-card${inProgress ? ' going' : ''}" data-act="open-exam" data-exam="${x.id}">
+      <span class="exam-num" aria-hidden="true">${x.id}</span>
+      <span class="mode-text"><b>${x.name}</b><small>${x.note}</small>${status}</span>
+      <span class="mode-go" aria-hidden="true">${inProgress ? '▶' : '←'}</span></button>`;
+  }).join('');
+  return `${header('מבחנים לדוגמה', 'home', modeIcon('exam', 28))}<main class="screen exams">
+    <p class="lead">בכל מבחן יש שאלות מכל נושאי המבחן. אפשר לחזור לשאלות ולשנות תשובות, והפתרונות מוצגים אחרי ההגשה.</p>
+    ${cur ? `<p class="exam-warn">${examName(curId)} עדיין פתוח. פתיחה של מבחן אחר תתחיל אותו מההתחלה במקום המבחן הפתוח.</p>` : ''}
+    <div class="modes">${cards}</div>
+  </main>`;
 }
 
 /* ================================================================== answer checking */
@@ -381,7 +407,7 @@ function homeView(): string {
   }
   if (state.exam && !state.exam.submitted) {
     const done = state.exam.questions.filter((q, i) => q.parts.every((pp, pi) => isFilled(pp, state.exam!.answers[i][pi]))).length;
-    resume += `<button class="resume" data-act="continue-exam"><span class="resume-dot" aria-hidden="true">▶</span><span><b>להמשיך את המבחן לדוגמה</b><small>ענית על ${done} מתוך ${state.exam.questions.length}</small></span></button>`;
+    resume += `<button class="resume" data-act="continue-exam"><span class="resume-dot" aria-hidden="true">▶</span><span><b>להמשיך את ${examName(state.exam.id)}</b><small>ענית על ${done} מתוך ${state.exam.questions.length}</small></span></button>`;
   }
   const weak = TOPICS.filter((t) => (state.stats[t.id]?.wrong ?? 0) > 0)
     .sort((a, b) => (state.stats[b.id]!.wrong / state.stats[b.id]!.seen) - (state.stats[a.id]!.wrong / state.stats[a.id]!.seen)).slice(0, 3);
@@ -398,7 +424,7 @@ function homeView(): string {
     <nav class="modes" aria-label="דרכי תרגול">
       ${mode('topics', modeIcon('topics'), 'תרגול לפי נושא', 'הסבר, דוגמה ו־6 שאלות')}
       ${mode('start-mixed', modeIcon('mixed'), 'תרגול מעורב', `${CONFIG.mixedLength} שאלות מכל הנושאים, יותר ממה שקשה לך`)}
-      ${mode('start-exam', modeIcon('exam'), 'מבחן לדוגמה', 'כל נושאי המבחן, פתרונות בסוף')}
+      ${mode('start-exam', modeIcon('exam'), 'מבחנים לדוגמה', `${SAMPLE_EXAMS.length} מבחנים מכל נושאי המבחן, פתרונות בסוף`)}
     </nav>
     <div class="settings-row">${btn('settings', 'שינוי שם ועיצוב', 'btn-link')}</div>
     ${weak.length ? `<section class="weak"><h2>כדאי לחזק</h2><div class="chips">${weak.map((t) => btn('open-topic', `${topicIcon(t.id, 22)}<span>${t.name}</span>`, 'chip', `data-topic="${t.id}"`)).join('')}</div></section>` : ''}
@@ -547,13 +573,13 @@ function examView(): string {
   const answered = (i: number) => e.questions[i].parts.every((p, pi) => isFilled(p, e.answers[i][pi]));
   if (e.confirm) {
     const missing = e.answers.map((_, i) => i).filter((i) => !answered(i));
-    return `${header('מבחן לדוגמה', null, modeIcon('exam', 28))}<main class="screen"><div class="confirm">
+    return `${header(examName(e.id), null, modeIcon('exam', 28))}<main class="screen"><div class="confirm">
       ${friend('bunny', 'think', 66, true)}
       <h2>להגיש את המבחן?</h2>
       ${missing.length ? `<p>עוד לא ענית על ${missing.length === 1 ? 'שאלה' : 'השאלות'}: ${missing.map((i) => i + 1).join(', ')}.</p>` : '<p>ענית על כל השאלות. אחרי ההגשה רואים את התוצאות והפתרונות.</p>'}
       <div class="col">${btn('exam-submit-yes', 'כן, להגיש', 'btn btn-primary btn-wide')}${btn('exam-cancel', 'לא, אני רוצה לחזור לשאלות', 'btn btn-wide')}</div></div></main>`;
   }
-  let h = `${header('מבחן לדוגמה', 'home', modeIcon('exam', 28))}<main class="screen exam">
+  let h = `${header(examName(e.id), 'home', modeIcon('exam', 28))}<main class="screen exam">
     ${progressBar(e.index, n)}
     <nav class="exam-nav" aria-label="מעבר בין שאלות">${e.questions.map((_, i) =>
       `<button class="qchip${i === e.index ? ' current' : ''}${answered(i) ? ' answered' : ''}" data-act="exam-go" data-i="${i}" aria-label="שאלה ${i + 1}${answered(i) ? ', נענתה' : ''}">${i + 1}</button>`).join('')}</nav>
@@ -595,7 +621,7 @@ function examResultsView(): string {
   const ok = e.correct!.filter(Boolean).length;
   const n = e.questions.length;
   const pct = Math.round((ok / n) * 100);
-  return `${header('תוצאות המבחן')}<main class="screen results">
+  return `${header(`תוצאות – ${examName(e.id)}`)}<main class="screen results">
     <div class="result-hero">${friend('kitten', pct >= 70 ? 'cheer' : 'wave', 84, true)}<div><div class="big-score">${ok} מתוך ${n} <small>(${pct}%)</small></div>
     <p class="score-line">${pct >= 90 ? 'מצוין! מוכנים למבחן.' : pct >= 70 ? 'יפה מאוד! עוד קצת תרגול בנושאים המסומנים.' : 'כדאי לתרגל עוד את הנושאים המסומנים.'}</p></div></div>
     <table class="by-topic"><caption>תוצאה לפי נושא</caption><thead><tr><th>נושא</th><th>נכון</th><th><span class="sr">פעולות</span></th></tr></thead><tbody>
@@ -603,7 +629,7 @@ function examResultsView(): string {
       <td class="nowrap score-cell">${r.ok < r.total ? '✗' : '✓'} ${r.ok}/${r.total}</td>
       <td class="row-actions">${r.ok < r.total ? btn('results-practice', 'תרגול נוסף', 'btn btn-small btn-primary', `data-topic="${r.topic}"`) : ''}${btn('results-lesson', 'הסבר', 'btn btn-small', `data-topic="${r.topic}"`)}</td></tr>`).join('')}
     </tbody></table>
-    <div class="col">${btn('review', 'לצפייה בפתרונות', 'btn btn-primary btn-wide')}${btn('start-exam', 'מבחן חדש', 'btn btn-wide')}${btn('home', 'למסך הבית', 'btn btn-wide')}</div>
+    <div class="col">${btn('review', 'לצפייה בפתרונות', 'btn btn-primary btn-wide')}${btn('retake-exam', `לעשות שוב את ${examName(e.id)}`, 'btn btn-wide')}${btn('start-exam', 'למבחן לדוגמה אחר', 'btn btn-wide')}${btn('home', 'למסך הבית', 'btn btn-wide')}</div>
   </main>`;
 }
 
@@ -649,6 +675,7 @@ export function render() {
     case 'summary': html = state.practice ? summaryView() : homeView(); break;
     case 'exam': html = state.exam ? examView() : homeView(); break;
     case 'examResults': html = state.exam?.correct ? examResultsView() : homeView(); break;
+    case 'exams': html = examsView(); break;
     case 'review': html = state.exam?.correct ? reviewView() : homeView(); break;
     case 'welcome': html = welcomeView(s.edit ?? false); break;
   }
@@ -679,7 +706,14 @@ function onClick(ev: Event) {
     case 'open-topic': go({ name: 'lesson', topic: topic!, from: 'topics' }); break;
     case 'start-topic': startTopic(topic!); break;
     case 'start-mixed': startMixed(); break;
-    case 'start-exam': startExam(); break;
+    case 'start-exam': go({ name: 'exams' }); break;
+    case 'open-exam': {
+      const id = Number(el.dataset.exam);
+      if (state.exam && !state.exam.submitted && (state.exam.id ?? 1) === id) go({ name: 'exam' });
+      else startExam(id);
+      break;
+    }
+    case 'retake-exam': startExam(state.exam?.id ?? 1); break;
     case 'continue-practice': go({ name: state.practice?.finished ? 'summary' : 'practice' }); break;
     case 'continue-exam': go({ name: 'exam' }); break;
     case 'lesson-from-practice': go({ name: 'lesson', topic: state.practice!.questions[state.practice!.index].topic, from: 'practice' }); break;
@@ -730,6 +764,7 @@ function onClick(ev: Event) {
       e!.submitted = true;
       e!.correct = e!.questions.map((q, i) => q.parts.every((_, pi) => isCorrectAnswer(q, pi, e!.answers[i][pi])));
       e!.questions.forEach((q, i) => addStat(q.topic, e!.correct![i]));
+      state.examScores = { ...(state.examScores ?? {}), [e!.id ?? 1]: { ok: e!.correct!.filter(Boolean).length, total: e!.questions.length, date: new Date().toISOString().slice(0, 10) } };
       go({ name: 'examResults' });
       break;
     }

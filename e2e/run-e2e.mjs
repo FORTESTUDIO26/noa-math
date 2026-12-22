@@ -300,6 +300,14 @@ try {
   /* ---------------------------------------------------------------- exam */
   await page.click('[data-act=home]');
   await page.click('[data-act=start-exam]');
+  const examCards = await page.locator('[data-act=open-exam]').count();
+  const examNames = (await page.locator('[data-act=open-exam] .mode-text b').allInnerTexts()).join(',');
+  check('6 sample exams to choose from (1 + 5 new)', examCards === 6 && examNames === 'מבחן לדוגמה 1,מבחן לדוגמה 2,מבחן לדוגמה 3,מבחן לדוגמה 4,מבחן לדוגמה 5,מבחן לדוגמה 6', examNames);
+  check('each exam says it was not done yet', (await page.locator('[data-act=open-exam] .ex-status').allInnerTexts()).every((t) => t.includes('עוד לא נעשה')));
+  await noHScroll('exams list');
+  await shot('22-exams-list');
+  await page.click('[data-act=open-exam][data-exam="1"]');
+  check('exam header names the exam', (await text('.top-title')).includes('מבחן לדוגמה 1'));
   let exam = (await state()).exam;
   const covered = new Set(exam.questions.map((q) => q.topic));
   check('exam covers all 13 teacher topics', covered.size === 13, [...covered].join(','));
@@ -366,6 +374,25 @@ try {
   await page.click('.col [data-act=back-to-results]');
   await triRow.locator('[data-act=results-practice]').click();
   check('"תרגול נוסף" starts topic practice', (await text('.top-title')).includes('משולשים') && (await text('.progress-text')) === 'שאלה 1 מתוך 6');
+  {
+    // the list remembers the score; another exam has other questions and all topics
+    await page.click('[data-act=home]');
+    await page.click('[data-act=start-exam]');
+    const st1 = await text('[data-act=open-exam][data-exam="1"] .ex-status');
+    check('exam 1 shows its last score in the list', st1.includes(`ציון אחרון: ${exam.questions.length - 1} מתוך ${exam.questions.length}`), st1);
+    await page.click('[data-act=open-exam][data-exam="4"]');
+    const ex4 = (await state()).exam;
+    check('exam 4 opens with its own name', (await text('.top-title')).includes('מבחן לדוגמה 4') && ex4.id === 4);
+    check('exam 4 covers all 13 topics too', new Set(ex4.questions.map((q) => q.topic)).size === 13);
+    check('exam 4 has different questions than exam 1', ex4.questions.filter((q) => exam.questions.some((x) => x.sig === q.sig)).length <= 2);
+    await page.click('[data-act=exam-next]');
+    await page.click('[data-act=home]');
+    await page.click('[data-act=start-exam]');
+    check('open exam shows "בתהליך" and a warning before starting another one', (await text('[data-act=open-exam][data-exam="4"] .ex-status')).includes('בתהליך') && (await page.locator('.exam-warn').count()) === 1);
+    await page.click('[data-act=open-exam][data-exam="4"]');
+    check('opening it again continues where it was (question 2)', (await text('.progress-text')).startsWith('שאלה 2 מתוך'));
+    await shot('23-exam-4');
+  }
 
   /* ---------------------------------------------------------------- word answers as buttons, 4 boxes with 0, cargo bays */
   {
@@ -513,6 +540,7 @@ try {
     // exam answer survives a switch too
     await page.click('[data-act=home]');
     await page.click('[data-act=start-exam]');
+    await page.click('[data-act=open-exam][data-exam="1"]');
     const ex = (await state()).exam;
     const f = ex.questions[0].parts[0].fields;
     await pickPlaces(page, 'E|0|0', f.map((x) => x.answer));
@@ -573,6 +601,8 @@ try {
     }
     await p2.click('[data-act=home]');
     await p2.click('[data-act=start-exam]');
+    await fits('exams list');
+    await p2.click('[data-act=open-exam][data-exam="6"]');
     const nEx = (await p2.evaluate((k) => JSON.parse(localStorage.getItem(k)), KEY)).exam.questions.length;
     for (let i = 0; i < nEx; i++) { await fits(`exam q${i + 1}`); screens++; if (i < nEx - 1) await p2.click('[data-act=exam-next]'); }
     await p2.click('.exam-buttons [data-act=exam-submit]');

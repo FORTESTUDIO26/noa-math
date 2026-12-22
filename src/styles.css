@@ -628,3 +628,12 @@ h1, h2, .app-title, .lesson-title, .skill-title, .big-score, .group-title, .top-
 .pchip-done { cursor: default; }
 .pchip-done.right { border: 3px solid var(--pista-dark); background: var(--pista-soft); }
 .prow .fmark { align-self: flex-start; }
+
+/* sample exams list */
+.exam-card { align-items: flex-start; }
+.exam-card.going { border-color: var(--berry); background: var(--pink-soft); }
+.exam-num { flex-shrink: 0; width: 40px; height: 40px; border-radius: 12px; display: inline-flex; align-items: center; justify-content: center; font: 700 1.25rem var(--round); background: var(--sky-soft); border: 2px solid var(--ink); color: var(--ink); }
+.ex-status { margin-top: 2px; font-size: .84rem; font-weight: 700; color: var(--ink-2); }
+.ex-going { color: var(--berry-dark); }
+.ex-done { color: var(--pista-dark); }
+.exam-warn { background: var(--butter); border-radius: 12px; padding: 8px 12px; font-size: .9rem; font-weight: 500; }

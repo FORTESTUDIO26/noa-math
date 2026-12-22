@@ -134,16 +134,126 @@ export const EXAM_PLAN: [TopicId, Level, PlaceType?][] = [
   ['triangles', 1], ['triangles', 3],
 ];
 
-export function buildExam(rng: Rng, recent: string[]): Question[] {
+export function buildExam(rng: Rng, recent: string[], plan: [TopicId, Level, PlaceType?][] = EXAM_PLAN): Question[] {
   const avoid = new Set(recent);
   const make = (i: number) => {
-    const [t, lv, type] = EXAM_PLAN[i];
+    const [t, lv, type] = plan[i];
     if (!type) return freshQuestion(rng, t, lv, avoid);
     const q = numbersToChoices(placeQuestion(rng, t, lv, type));
     avoid.add(q.sig);
     return q;
   };
-  return spreadChoiceAnswers(rng, avoidFixedClash(EXAM_PLAN.map((_, i) => make(i)), make));
+  return spreadChoiceAnswers(rng, avoidFixedClash(plan.map((_, i) => make(i)), make));
+}
+
+/**
+ * Six fixed sample exams ("מבחן לדוגמה 1–6"). Each covers all 13 teacher topics, with its own
+ * mix of question types and levels; the same exam always has the same questions (fixed seed),
+ * so a child can retake "מבחן 3" and compare.
+ */
+export const SAMPLE_EXAMS: { id: number; name: string; note: string; plan: [TopicId, Level, PlaceType?][] }[] = [
+  { id: 1, name: 'מבחן לדוגמה 1', note: 'כמו במבחן בכיתה', plan: EXAM_PLAN },
+  {
+    id: 2, name: 'מבחן לדוגמה 2', note: 'פירוק עם 0, קודם ועוקב',
+    plan: [
+      ['placeValue', 2, 'fields'], ['placeValue', 1, 'composeSum'],
+      ['digitValue', 2, 'valueChoice'], ['digitValue', 1, 'placeChoice'], ['digitValue', 3, 'whichNumber'],
+      ['prevNext', 1], ['prevNext', 3],
+      ['evenOdd', 1],
+      ['multDiv', 1], ['multDiv', 3],
+      ['missing', 1], ['missing', 2],
+      ['numberLine', 1], ['numberLine', 3],
+      ['sequences', 3],
+      ['multMeaning', 3],
+      ['wordProblems', 1], ['wordProblems', 3],
+      ['angles', 2],
+      ['polygons', 1],
+      ['triangles', 2], ['triangles', 3],
+    ],
+  },
+  {
+    id: 3, name: 'מבחן לדוגמה 3', note: 'כפל וחילוק ומספר חסר',
+    plan: [
+      ['placeValue', 3, 'chooseDecomp'], ['placeValue', 3, 'fields'],
+      ['digitValue', 3, 'repeated'], ['digitValue', 2, 'digitAtPlace'], ['digitValue', 1, 'valueChoice'],
+      ['prevNext', 2],
+      ['evenOdd', 3],
+      ['multDiv', 2], ['multDiv', 2], ['multDiv', 3],
+      ['missing', 3], ['missing', 3],
+      ['numberLine', 2],
+      ['sequences', 1], ['sequences', 2],
+      ['multMeaning', 1],
+      ['wordProblems', 2], ['wordProblems', 2],
+      ['angles', 3],
+      ['polygons', 3],
+      ['triangles', 1], ['triangles', 2],
+    ],
+  },
+  {
+    id: 4, name: 'מבחן לדוגמה 4', note: 'ישר המספרים וסדרות',
+    plan: [
+      ['placeValue', 2, 'decompMissing'], ['placeValue', 2, 'fields'],
+      ['digitValue', 1, 'placeChoice'], ['digitValue', 3, 'valueChoice'],
+      ['prevNext', 3],
+      ['evenOdd', 2], ['evenOdd', 3],
+      ['multDiv', 1], ['multDiv', 2],
+      ['missing', 2],
+      ['numberLine', 1], ['numberLine', 2], ['numberLine', 3],
+      ['sequences', 2], ['sequences', 3],
+      ['multMeaning', 2],
+      ['wordProblems', 3],
+      ['angles', 1], ['angles', 2],
+      ['polygons', 2],
+      ['triangles', 3],
+      ['digitValue', 2, 'digitAtPlace'],
+    ],
+  },
+  {
+    id: 5, name: 'מבחן לדוגמה 5', note: 'גיאומטריה ובעיות מילוליות',
+    plan: [
+      ['placeValue', 1, 'fields'], ['placeValue', 2, 'composeWords'],
+      ['digitValue', 2, 'placeChoice'], ['digitValue', 3, 'repeated'],
+      ['prevNext', 1],
+      ['evenOdd', 2],
+      ['multDiv', 3],
+      ['missing', 1], ['missing', 3],
+      ['numberLine', 2],
+      ['sequences', 1],
+      ['multMeaning', 2], ['multMeaning', 3],
+      ['wordProblems', 1], ['wordProblems', 2], ['wordProblems', 3],
+      ['angles', 1], ['angles', 3],
+      ['polygons', 1], ['polygons', 3],
+      ['triangles', 1], ['triangles', 3],
+    ],
+  },
+  {
+    id: 6, name: 'מבחן לדוגמה 6', note: 'מבחן מסכם – קצת יותר מאתגר',
+    plan: [
+      ['placeValue', 3, 'fields'], ['placeValue', 3, 'composeWords'], ['placeValue', 3, 'chooseDecomp'],
+      ['digitValue', 3, 'whichNumber'], ['digitValue', 3, 'valueChoice'],
+      ['prevNext', 3],
+      ['evenOdd', 3],
+      ['multDiv', 3], ['multDiv', 2],
+      ['missing', 3], ['missing', 2],
+      ['numberLine', 3],
+      ['sequences', 3],
+      ['multMeaning', 3],
+      ['wordProblems', 3], ['wordProblems', 2],
+      ['angles', 3],
+      ['polygons', 3], ['polygons', 2],
+      ['triangles', 3], ['triangles', 2],
+      ['digitValue', 2, 'digitAtPlace'],
+    ],
+  },
+];
+
+/** the questions of sample exam `id` – always the same for the same id */
+export function buildSampleExam(id: number): Question[] {
+  const ex = SAMPLE_EXAMS.find((e) => e.id === id) ?? SAMPLE_EXAMS[0];
+  // questions follow the teacher's topic order
+  const order = (t: TopicId) => TOPICS.findIndex((x) => x.id === t);
+  const plan = ex.plan.map((x, i) => ({ x, i })).sort((a, b) => order(a.x[0]) - order(b.x[0]) || a.i - b.i).map((o) => o.x);
+  return buildExam(new Rng(20261203 + ex.id * 7919), [], plan);
 }
 
 export function isCorrectAnswer(q: Question, partIdx: number, given: string | undefined): boolean {

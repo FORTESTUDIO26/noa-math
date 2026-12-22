@@ -199,3 +199,37 @@ describe('questions saved by older versions', () => {
     expect(c.choices!.find((x) => x.id === c.answer)!.text).toBe('30');
   });
 });
+
+import { SAMPLE_EXAMS, buildSampleExam } from '../src/rounds';
+
+describe('six sample exams', () => {
+  it('there are 6 exams (the original + 5 more), each covering all 13 teacher topics', () => {
+    expect(SAMPLE_EXAMS.map((e) => e.id)).toEqual([1, 2, 3, 4, 5, 6]);
+    for (const ex of SAMPLE_EXAMS) {
+      const qs = buildSampleExam(ex.id);
+      expect(new Set(qs.map((q) => q.topic)).size, ex.name).toBe(TOPICS.length);
+      expect(qs.length, ex.name).toBeGreaterThanOrEqual(20);
+      for (const q of qs) {
+        expect(validateQuestion(q), `${ex.name} ${q.sig}`).toEqual([]);
+        for (const p of q.parts) expect(['choice', 'fields'], q.sig).toContain(p.kind); // nothing to type
+      }
+      // questions follow the teacher's topic order
+      const idx = qs.map((q) => TOPICS.findIndex((t) => t.id === q.topic));
+      expect(idx).toEqual([...idx].sort((a, b) => a - b));
+      // the right button never sits in the same place in two choice questions in a row
+      for (let i = 1; i < qs.length; i++) {
+        const a = qs[i - 1].parts[qs[i - 1].parts.length - 1], b = qs[i].parts[0];
+        if (a.kind === 'choice' && b.kind === 'choice') expect(b.answer, `${ex.name}: ${qs[i - 1].sig} → ${qs[i].sig}`).not.toBe(a.answer);
+      }
+    }
+  });
+
+  it('the same exam always has the same questions; different exams have different questions', () => {
+    const sigs = SAMPLE_EXAMS.map((ex) => buildSampleExam(ex.id).map((q) => q.sig));
+    expect(buildSampleExam(3).map((q) => q.sig)).toEqual(sigs[2]);
+    for (let a = 0; a < sigs.length; a++) for (let b = a + 1; b < sigs.length; b++) {
+      const shared = sigs[a].filter((s) => sigs[b].includes(s)).length;
+      expect(shared, `exam ${a + 1} vs ${b + 1}`).toBeLessThanOrEqual(2);
+    }
+  });
+});
